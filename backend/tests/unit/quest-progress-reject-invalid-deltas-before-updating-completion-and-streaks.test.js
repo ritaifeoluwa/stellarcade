@@ -3,31 +3,53 @@
  * Regression: recordProgress must reject negative/zero/fractional/NaN/unsafe
  * deltas before any write so progress, claimed and streak stay unchanged.
  */
-const { expect } = require('chai');
-const QuestModel = require('../../../src/models/Quest.model');
-const db = require('../../../src/config/database');
+jest.mock('../../src/config/database', () =>
+  require('knex')({
+    client: 'sqlite3',
+    connection: ':memory:',
+    useNullAsDefault: true,
+  })
+);
+
+const QuestModel = require('../../src/models/Quest.model');
+const db = require('../../src/config/database');
 
 describe('QuestModel.recordProgress rejects invalid deltas', () => {
-  before(async () => {
-    await db('quests').where({ quest_id: 'delta-guard-test' }).del();
+  beforeAll(async () => {
+    await db.schema.createTable('quests', (table) => {
+      table.increments('id').primary();
+      table.string('quest_id', 50).unique().notNullable();
+      table.string('title', 100).notNullable();
+      table.integer('target').notNullable();
+    });
+    await db.schema.createTable('user_quests', (table) => {
+      table.increments('id').primary();
+      table.integer('user_id').unsigned().notNullable();
+      table.integer('quest_id').unsigned().notNullable();
+      table.integer('progress').notNullable().defaultTo(0);
+      table.boolean('claimed').notNullable().defaultTo(false);
+      table.integer('streak').notNullable().defaultTo(0);
+      table.timestamp('updated_at');
+      table.unique(['user_id', 'quest_id']);
+    });
+
     await db('quests').insert({
       quest_id: 'delta-guard-test',
       title: 'Delta Guard',
       target: 5,
     });
-    await db('user_quests').where({ user_id: 999001 }).del();
+    const quest = await db('quests').where({ quest_id: 'delta-guard-test' }).first();
     await db('user_quests').insert({
       user_id: 999001,
-      quest_id: (await db('quests').where({ quest_id: 'delta-guard-test' }).first()).id,
+      quest_id: quest.id,
       progress: 2,
       claimed: false,
       streak: 1,
     });
   });
 
-  after(async () => {
-    await db('user_quests').where({ user_id: 999001 }).del();
-    await db('quests').where({ quest_id: 'delta-guard-test' }).del();
+  afterAll(async () => {
+    await db.destroy();
   });
 
   async function snapshot() {
@@ -49,19 +71,19 @@ describe('QuestModel.recordProgress rejects invalid deltas', () => {
     it(`rejects ${label} delta without changing progress/claimed/streak`, async () => {
       const before = await snapshot();
       const result = await QuestModel.recordProgress(999001, 'delta-guard-test', delta);
-      expect(result).to.equal(null);
+      expect(result).toBeNull();
       const after = await snapshot();
-      expect(after.progress).to.equal(before.progress);
-      expect(after.claimed).to.equal(before.claimed);
-      expect(after.streak).to.equal(before.streak);
+      expect(after.progress).toBe(before.progress);
+      expect(after.claimed).toBe(before.claimed);
+      expect(after.streak).toBe(before.streak);
     });
   }
 
   it('valid positive safe-integer delta still clamps and advances streak once', async () => {
     const result = await QuestModel.recordProgress(999001, 'delta-guard-test', 10);
-    expect(result).to.not.equal(null);
-    expect(result.progress).to.equal(5); // clamped to target
-    expect(result.streak).to.equal(2); // advanced exactly once
-    expect(result.claimed).to.equal(false);
+    expect(result).not.toBeNull();
+    expect(result.progress).toBe(5); // clamped to target
+    expect(result.streak).toBe(2); // advanced exactly once
+    expect(Boolean(result.claimed)).toBe(false);
   });
 });

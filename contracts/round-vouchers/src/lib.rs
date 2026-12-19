@@ -90,7 +90,10 @@ impl RoundVouchers {
         if round.max_vouchers > 0 && round.total_issued >= round.max_vouchers {
             return Err(Error::SupplyExhausted);
         }
-        let next_total = round.total_issued.checked_add(1).ok_or(Error::CounterOverflow)?;
+        let next_total = round
+            .total_issued
+            .checked_add(1)
+            .ok_or(Error::CounterOverflow)?;
         round.total_issued = next_total;
         storage::set_round(&env, round_id, &round);
         storage::set_voucher(
@@ -118,7 +121,10 @@ impl RoundVouchers {
             return Err(Error::RedemptionNotOpen);
         }
         voucher.redeemed = true;
-        round.total_redeemed = round.total_redeemed.checked_add(1).ok_or(Error::CounterOverflow)?;
+        round.total_redeemed = round
+            .total_redeemed
+            .checked_add(1)
+            .ok_or(Error::CounterOverflow)?;
         storage::set_voucher(&env, voucher_id, &voucher);
         storage::set_round(&env, voucher.round_id, &round);
         Ok(())

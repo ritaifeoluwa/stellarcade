@@ -92,7 +92,6 @@ const QuestModel = {
         return null;
       }
 
-      const target = quest.target;
       const initial = Math.min(delta, target);
 
       /*
